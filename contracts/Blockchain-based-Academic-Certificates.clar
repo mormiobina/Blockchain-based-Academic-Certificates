@@ -255,6 +255,70 @@
     )
 )
 
+(define-data-var batch-institution (string-ascii 100) "")
+(define-data-var batch-program (string-ascii 100) "")
+(define-data-var batch-degree (string-ascii 50) "")
+(define-data-var batch-graduation-date uint u0)
+(define-data-var batch-expiry-date (optional uint) none)
+
+(define-public (batch-issue-certificates
+        (students (list 20 principal))
+        (institution (string-ascii 100))
+        (program (string-ascii 100))
+        (degree (string-ascii 50))
+        (graduation-date uint)
+        (expiry-date (optional uint))
+        (grades (list 20 (string-ascii 10)))
+        (credits-list (list 20 uint))
+        (ipfs-hashes (list 20 (optional (string-ascii 100))))
+    )
+    (begin
+        (asserts! (is-authorized-issuer tx-sender) err-unauthorized-issuer)
+        (var-set batch-institution institution)
+        (var-set batch-program program)
+        (var-set batch-degree degree)
+        (var-set batch-graduation-date graduation-date)
+        (var-set batch-expiry-date expiry-date)
+        (ok (map process-single-certificate students grades credits-list ipfs-hashes))
+    )
+)
+
+(define-private (process-single-certificate
+        (student principal)
+        (grade (string-ascii 10))
+        (credits uint)
+        (ipfs-hash (optional (string-ascii 100)))
+    )
+    (let (
+            (certificate-id (var-get next-certificate-id))
+            (current-block u0)
+        )
+        (begin
+            (map-set certificates { certificate-id: certificate-id } {
+                student: student,
+                issuer: tx-sender,
+                institution: (var-get batch-institution),
+                program: (var-get batch-program),
+                degree: (var-get batch-degree),
+                graduation-date: (var-get batch-graduation-date),
+                issue-date: current-block,
+                expiry-date: (var-get batch-expiry-date),
+                grade: grade,
+                credits: credits,
+                is-revoked: false,
+                revocation-date: none,
+                revocation-reason: none,
+                ipfs-hash: ipfs-hash,
+            })
+            (update-student-certificates student certificate-id)
+            (update-issuer-certificates tx-sender certificate-id)
+            (var-set next-certificate-id (+ certificate-id u1))
+            (var-set total-certificates (+ (var-get total-certificates) u1))
+            certificate-id
+        )
+    )
+)
+
 (define-public (transfer-ownership (new-owner principal))
     (begin
         (asserts! (is-eq tx-sender contract-owner) err-owner-only)
